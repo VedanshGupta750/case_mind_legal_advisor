@@ -120,6 +120,10 @@ async def register(request: Request):
         if len(password) < 6:
             raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
         
+        # Truncate password to 72 bytes for bcrypt compatibility
+        if len(password.encode('utf-8')) > 72:
+            password = password.encode('utf-8')[:72].decode('utf-8', errors='ignore')
+        
         # Check if user already exists
         existing_user = users_collection.find_one({"email": email})
         if existing_user:
@@ -163,6 +167,10 @@ async def login(request: Request):
         
         if not email or not password:
             raise HTTPException(status_code=400, detail="Email and password are required")
+        
+        # Truncate password to 72 bytes for bcrypt compatibility
+        if len(password.encode('utf-8')) > 72:
+            password = password.encode('utf-8')[:72].decode('utf-8', errors='ignore')
         
         # Find user
         user = users_collection.find_one({"email": email})
