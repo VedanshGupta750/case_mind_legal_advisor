@@ -13,3 +13,5 @@ langchain_tavily
 shortuuid
 pymongo
 gunicorn
+PyJWT==2.10.1 
+passlib[bcrypt]==1.7.4
