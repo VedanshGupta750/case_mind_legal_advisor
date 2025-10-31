@@ -26,7 +26,7 @@ from chains import lawyer_summarize_case_facts
 
 SESSION_STORE = {}
 
-# JWT Configuration
+# ================= JWT CONFIG =================
 JWT_SECRET = os.getenv("JWT_SECRET_KEY", "your-secret-key-change-this-in-production")
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_DAYS = 30
@@ -41,7 +41,26 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ============= AUTH HELPERS =============
+# ================= AUTH HELPERS =================
+
+def truncate_password(password: str) -> str:
+    """Truncate password safely to 72 bytes for bcrypt"""
+    if not password:
+        return password
+    password_bytes = password.encode('utf-8')
+    if len(password_bytes) > 72:
+        password = password_bytes[:72].decode('utf-8', errors='ignore')
+    return password
+
+def hash_password(password: str) -> str:
+    """Hash password using bcrypt with 72-byte limit safety"""
+    safe_password = truncate_password(password)
+    return bcrypt.hash(safe_password)
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    """Verify password with 72-byte limit safety"""
+    safe_password = truncate_password(plain_password)
+    return bcrypt.verify(safe_password, hashed_password)
 
 def create_jwt_token(user_id: str, email: str) -> str:
     """Create JWT token for authenticated user"""
@@ -62,22 +81,10 @@ def verify_jwt_token(token: str) -> dict:
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid token")
 
-def hash_password(password: str) -> str:
-    """Hash password using bcrypt"""
-    return bcrypt.hash(password)
-
-def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Verify password against hash"""
-    return bcrypt.verify(plain_password, hashed_password)
-
 async def get_current_user(authorization: Optional[str] = Header(None)) -> Optional[dict]:
     """Extract user from Authorization header (optional)"""
-    if not authorization:
+    if not authorization or not authorization.startswith("Bearer "):
         return None
-    
-    if not authorization.startswith("Bearer "):
-        return None
-    
     token = authorization.split(" ")[1]
     try:
         payload = verify_jwt_token(token)
@@ -85,7 +92,7 @@ async def get_current_user(authorization: Optional[str] = Header(None)) -> Optio
     except:
         return None
 
-# ============= ROUTES =============
+# ================= ROUTES =================
 
 @app.get("/")
 async def root():
@@ -113,44 +120,37 @@ async def register(request: Request):
         body = await request.json()
         email = body.get("email", "").strip().lower()
         password = body.get("password", "")
-        
+
         if not email or not password:
             raise HTTPException(status_code=400, detail="Email and password are required")
-        
+
         if len(password) < 6:
             raise HTTPException(status_code=400, detail="Password must be at least 6 characters")
-        
-        # Truncate password to 72 bytes for bcrypt compatibility
-        if len(password.encode('utf-8')) > 72:
-            password = password.encode('utf-8')[:72].decode('utf-8', errors='ignore')
-        
-        # Check if user already exists
+
         existing_user = users_collection.find_one({"email": email})
         if existing_user:
             raise HTTPException(status_code=400, detail="Email already registered")
-        
-        # Create new user
+
         user_id = str(shortuuid.uuid())
         password_hash = hash_password(password)
-        
+
         user_doc = {
             "_id": user_id,
             "email": email,
             "password_hash": password_hash,
             "created_at": datetime.utcnow().isoformat()
         }
-        
+
         users_collection.insert_one(user_doc)
-        
-        # Generate JWT token
+
         token = create_jwt_token(user_id, email)
-        
+
         return {
             "token": token,
             "userId": user_id,
             "email": email
         }
-        
+
     except HTTPException:
         raise
     except Exception as e:
@@ -164,32 +164,25 @@ async def login(request: Request):
         body = await request.json()
         email = body.get("email", "").strip().lower()
         password = body.get("password", "")
-        
+
         if not email or not password:
             raise HTTPException(status_code=400, detail="Email and password are required")
-        
-        # Truncate password to 72 bytes for bcrypt compatibility
-        if len(password.encode('utf-8')) > 72:
-            password = password.encode('utf-8')[:72].decode('utf-8', errors='ignore')
-        
-        # Find user
+
         user = users_collection.find_one({"email": email})
         if not user:
             raise HTTPException(status_code=401, detail="Invalid email or password")
-        
-        # Verify password
+
         if not verify_password(password, user["password_hash"]):
             raise HTTPException(status_code=401, detail="Invalid email or password")
-        
-        # Generate JWT token
+
         token = create_jwt_token(user["_id"], user["email"])
-        
+
         return {
             "token": token,
             "userId": user["_id"],
             "email": user["email"]
         }
-        
+
     except HTTPException:
         raise
     except Exception as e:
@@ -201,29 +194,28 @@ async def get_cases(current_user: dict = Depends(get_current_user)):
     """Get all cases for authenticated user"""
     if not current_user:
         raise HTTPException(status_code=401, detail="Authentication required")
-    
+
     user_id = current_user["user_id"]
-    
+
     try:
-        # Fetch user's conversations from MongoDB
         cases = list(
             conversations_collection
             .find({"user_id": user_id})
             .sort("created_at", -1)
         )
-        
-        # Format cases for response
-        formatted_cases = []
-        for case in cases:
-            formatted_cases.append({
+
+        formatted_cases = [
+            {
                 "id": case["_id"],
                 "case_facts": case.get("case_facts", ""),
                 "created_at": case.get("created_at", datetime.utcnow().isoformat()),
                 "summary": case.get("summary", "")
-            })
-        
+            }
+            for case in cases
+        ]
+
         return {"cases": formatted_cases}
-        
+
     except Exception as e:
         print(f"Error fetching cases: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -236,28 +228,25 @@ async def generate_directive(
     current_user: Optional[dict] = Depends(get_current_user)
 ):
     """Generate legal directive with streaming response"""
-    
     form_data = await request.form()
     case_description = form_data.get("case_description", "").strip()
     first_instruction = form_data.get("first_instruction", "").strip()
-    
-    # Extract text from file if provided
+
     raw_file_content = ""
     if case_file:
         file_bytes = await case_file.read()
-        
+
         if case_file.content_type == 'application/pdf':
             try:
                 pdf_file = BytesIO(file_bytes)
                 reader = PdfReader(pdf_file)
                 for page in reader.pages:
                     raw_file_content += page.extract_text() + "\n"
-                
                 if not raw_file_content.strip():
                     raise Exception("PDF contains no readable text")
             except Exception as e:
                 raise HTTPException(status_code=400, detail=f"PDF extraction failed: {e}")
-        
+
         elif case_file.content_type in ['text/plain', 'application/json', 'text/csv']:
             try:
                 raw_file_content = file_bytes.decode("utf-8")
@@ -265,26 +254,21 @@ async def generate_directive(
                 raise HTTPException(status_code=400, detail="Failed to decode text file")
         else:
             raise HTTPException(status_code=400, detail="Unsupported file type")
-    
-    # Combine file content and description
+
     case_facts = (raw_file_content + "\n\n" + case_description).strip()
     if not case_facts:
         raise HTTPException(status_code=400, detail="No case information provided")
-    
-    # Summarize if too long
+
     if len(case_facts) > 5000:
         try:
             case_facts = lawyer_summarize_case_facts(case_facts)
         except Exception as e:
             print(f"Summarization failed: {e}, using truncated text")
             case_facts = case_facts[:5000]
-    
-    # Generate conversation ID
+
     conversation_id = str(shortuuid.uuid())
-    
-    # Prepare session data
     user_id = current_user["user_id"] if current_user else None
-    
+
     session_data = {
         "_id": conversation_id,
         "user_id": user_id,
@@ -294,29 +278,21 @@ async def generate_directive(
         "history": [],
         "summary": case_description[:200] if case_description else case_facts[:200]
     }
-    
+
     SESSION_STORE[conversation_id] = session_data
-    
-    # Save to MongoDB in background
     background_tasks.add_task(save_conversation_to_mongo, session_data)
-    
-    # Stream the analysis
+
     async def event_stream():
         try:
-            # Send conversation ID first
             yield f"data: [ID: {conversation_id}]\n\n"
-            
-            # Stream the directive generation
             async for chunk in stream_reflexion_graph(case_facts):
                 yield f"data: {chunk}\n\n"
                 await asyncio.sleep(0)
-            
             yield "data: [DONE]\n\n"
-            
         except Exception as e:
             print(f"Streaming error: {e}")
             yield f"data: [ERROR] {str(e)}\n\n"
-    
+
     return StreamingResponse(
         event_stream(),
         media_type="text/event-stream",
@@ -338,28 +314,25 @@ async def chat(
         body = await request.json()
         query = body.get("query", "").strip()
         conversation_id = body.get("conversation_id", "").strip()
-        
+
         if not query or not conversation_id:
             raise HTTPException(status_code=400, detail="Query and conversation_id required")
-        
-        # Stream the chat response
+
         async def event_stream():
             try:
                 async for chunk in stream_chat_response(
-                    query, 
-                    conversation_id, 
+                    query,
+                    conversation_id,
                     SESSION_STORE,
                     background_tasks
                 ):
                     yield f"data: {chunk}\n\n"
                     await asyncio.sleep(0)
-                
                 yield "data: [DONE]\n\n"
-                
             except Exception as e:
                 print(f"Chat streaming error: {e}")
                 yield f"data: [ERROR] {str(e)}\n\n"
-        
+
         return StreamingResponse(
             event_stream(),
             media_type="text/event-stream",
@@ -368,7 +341,7 @@ async def chat(
                 "Connection": "keep-alive"
             }
         )
-        
+
     except HTTPException:
         raise
     except Exception as e:
