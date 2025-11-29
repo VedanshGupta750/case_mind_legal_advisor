@@ -266,6 +266,8 @@ async def generate_directive(
         traceback.print_exc()
         raise HTTPException(500, str(e))
 
+
+
 @app.post("/chat")
 async def chat(request: Request, background_tasks: BackgroundTasks):
     body = await request.json()
@@ -274,6 +276,7 @@ async def chat(request: Request, background_tasks: BackgroundTasks):
     
     async def stream():
         try:
+            # The chunks already have escaped newlines (\\n) from chat_logic
             async for chunk in stream_chat_response(query, cid, SESSION_STORE, background_tasks):
                 yield f"data: {chunk}\n\n"
                 await asyncio.sleep(0)
