@@ -100,19 +100,6 @@ async def stream_chat_response(
         if response.text:
             response_text = response.text.strip()
         
-        # 4. Extract Grounding Metadata & Citations
-        if response.candidates and response.candidates[0].grounding_metadata:
-            metadata = response.candidates[0].grounding_metadata
-            
-            # Append Sources List
-            if metadata.grounding_chunks:
-                sources = []
-                for chunk in metadata.grounding_chunks:
-                    if chunk.web:
-                        sources.append(f"- {chunk.web.title}: {chunk.web.uri}")
-                
-                if sources:
-                    response_text += "\n\n**Sources (via Google Search):**\n" + "\n".join(sources)
 
     except Exception as e:
         print(f"❌ Tool Error: {e}. Retrying without tools...")
