@@ -88,13 +88,14 @@ async def stream_chat_response(
 
     # --- Generate Response ---
     try:
+        # ✅ FIX 1: Use 'gemini-2.0-flash-exp' (Latest) or 'gemini-1.5-flash' (Stable)
+        # ✅ FIX 2: Use 'google_search' tool (Not google_search_retrieval)
         model = genai.GenerativeModel(
-            model_name="gemini-2.5-flash",
-            tools=["google_search_retrieval"]
+            model_name="gemini-2.0-flash-exp", 
+            tools=['google_search']
         )
         
-        # We use non-streaming call to get full grounding first, then simulate stream for UX
-        # (This is more stable for grounding citations)
+        # We use non-streaming call to get full grounding first
         chat = model.start_chat(history=[])
         response = chat.send_message(prompt, stream=False)
         response_text = response.text.strip()
@@ -113,8 +114,15 @@ async def stream_chat_response(
 
     except Exception as e:
         print(f"❌ Gemini Error: {e}")
-        yield f"[ERROR] {str(e)}\\n"
-        return
+        # Fallback to standard generation if search fails
+        try:
+             # Fallback model without tools
+             fallback_model = genai.GenerativeModel("gemini-1.5-flash")
+             response = fallback_model.generate_content(prompt)
+             response_text = response.text.strip()
+        except Exception as fallback_e:
+             yield f"[ERROR] {str(e)} | Fallback: {str(fallback_e)}\\n"
+             return
 
     # --- Save History ---
     context_data.setdefault("history", []).append(f"User: {query}")
@@ -122,14 +130,12 @@ async def stream_chat_response(
     background_tasks.add_task(save_conversation_to_mongo, context_data)
 
     # --- Stream Response (Token-by-Token with Escape Logic) ---
-    # We split by space to stream words, but we MUST preserve newlines.
     # We replace real newlines (\n) with literal escaped newlines (\\n) 
     # so they survive the SSE transport. The frontend will unescape them.
     
     tokens = re.split(r'(\s+)', response_text)
     
     for token in tokens:
-        # ✅ CRITICAL FIX: Escape newlines so they don't break the SSE stream
         safe_token = token.replace("\n", "\\n")
         yield safe_token
         await asyncio.sleep(0.01)
