@@ -7,6 +7,9 @@ python-dotenv
 pydantic>=2.8.2
 typing-extensions
 httpx
+# ✅ ADDED: The new SDK for modern Grounding support
+google-genai>=0.2.0
+# Keep old one for LangChain compatibility if needed
 google-generativeai>=0.8.3
 langchain-google-genai>=1.0.10
 langchain-tavily>=0.1.5
