@@ -88,12 +88,12 @@ async def stream_chat_response(
 
     # --- Generate Response ---
     try:
-        # ✅ FIX 1: Use 'gemini-2.0-flash-exp' (Latest) or 'gemini-1.5-flash' (Stable)
-        # ✅ FIX 2: Use 'google_search' tool (Not google_search_retrieval)
+        # ✅ FIX: Use 'gemini-2.0-flash-exp' with DICTIONARY tool definition
+        # This bypasses the SDK attribute error and sends the correct proto to the API
         model = genai.GenerativeModel(
-        model_name="gemini-2.0-flash-exp",
-        tools=[genai.tools.GoogleSearch()]
-    )
+            model_name="gemini-2.0-flash-exp",
+            tools=[{'google_search': {}}] 
+        )
         
         # We use non-streaming call to get full grounding first
         chat = model.start_chat(history=[])
