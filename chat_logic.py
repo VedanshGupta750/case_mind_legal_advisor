@@ -91,9 +91,9 @@ async def stream_chat_response(
         # ✅ FIX 1: Use 'gemini-2.0-flash-exp' (Latest) or 'gemini-1.5-flash' (Stable)
         # ✅ FIX 2: Use 'google_search' tool (Not google_search_retrieval)
         model = genai.GenerativeModel(
-            model_name="gemini-2.0-flash-exp", 
-            tools=['google_search']
-        )
+        model_name="gemini-2.0-flash-exp",
+        tools=[genai.tools.GoogleSearch()]
+    )
         
         # We use non-streaming call to get full grounding first
         chat = model.start_chat(history=[])
