@@ -11,6 +11,8 @@ from mongo_client import get_conversation_from_mongo, save_conversation_to_mongo
 # ✅ 1. GOOGLE API SETUP (New SDK)
 # ======================================================
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY") or os.getenv("GOOGLE_GENAI_API_KEY")
+# Allow user to set model via env, default to 2.0 Flash for best tool support
+GOOGLE_MODEL = os.getenv("GOOGLE_MODEL", "gemini-2.0-flash") 
 
 if not GOOGLE_API_KEY:
     raise ValueError("❌ Google API key not found. Please set GOOGLE_API_KEY in .env")
@@ -77,7 +79,7 @@ async def stream_chat_response(
 
     # 3. Generate Content (New SDK Syntax)
     try:
-        # Define Tool (Works for 1.5 Flash and 2.0 Flash in new SDK)
+        # Define Tool (Correct syntax for Gemini 2.0 Flash)
         grounding_tool = types.Tool(
             google_search=types.GoogleSearch()
         )
@@ -88,8 +90,9 @@ async def stream_chat_response(
         )
 
         # Generate (Blocking call for stability with grounding)
+        # ✅ FIX: Removed hardcoded "gemini-1.5-flash"
         response = client.models.generate_content(
-            model="gemini-1.5-flash",  # Or 'gemini-2.0-flash-exp'
+            model=GOOGLE_MODEL, 
             contents=prompt,
             config=generate_config
         )
@@ -98,7 +101,6 @@ async def stream_chat_response(
             response_text = response.text.strip()
         
         # 4. Extract Grounding Metadata & Citations
-        # The new SDK structure for citations:
         if response.candidates and response.candidates[0].grounding_metadata:
             metadata = response.candidates[0].grounding_metadata
             
@@ -116,8 +118,9 @@ async def stream_chat_response(
         print(f"❌ Tool Error: {e}. Retrying without tools...")
         try:
             # Fallback: Try without tools
+            # ✅ FIX: Removed hardcoded "gemini-1.5-flash" here too
             response = client.models.generate_content(
-                model="gemini-1.5-flash",
+                model=GOOGLE_MODEL,
                 contents=prompt
             )
             response_text = response.text.strip() if response.text else ""
@@ -130,12 +133,10 @@ async def stream_chat_response(
     context_data.setdefault("history", []).extend([f"User: {query}", f"AI: {response_text}"])
     background_tasks.add_task(save_conversation_to_mongo, context_data)
 
-    # 6. Stream with Newline Escaping (Crucial for Frontend)
-    # Split by spaces to stream words naturally
+    # 6. Stream with Newline Escaping
     tokens = re.split(r'(\s+)', response_text)
     
     for token in tokens:
-        # Escape newlines to \\n so they survive the SSE stream
         safe_token = token.replace("\n", "\\n")
         yield safe_token
         await asyncio.sleep(0.01)
