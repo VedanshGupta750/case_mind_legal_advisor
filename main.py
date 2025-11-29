@@ -234,7 +234,7 @@ async def generate_directive(
     case_id: str = Form(...),
     hearing_date: str = Form(...),
     first_instruction: Optional[str] = Form(None),
-    background_tasks: BackgroundTasks = Depends(),
+    background_tasks: BackgroundTasks,  # FIXED: declare type, no Depends()
     current_user=Depends(get_current_user)
 ):
     try:
