@@ -89,7 +89,7 @@ async def lawyer_summarize_case_facts(raw_file_content: str) -> str:
     {raw_file_content}
     ---
 
-    Provide only the synthesized, litigation-ready summary string.
+   You have to give me proper output with the newlines, bullets and everything as you are giving in the previous system prompt.
     """
     try:
         resp = await LLM.ainvoke(summarization_prompt)
