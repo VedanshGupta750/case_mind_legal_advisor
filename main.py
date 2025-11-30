@@ -97,6 +97,77 @@ async def register(request: Request):
         })
     return {"token": create_jwt_token(user_id, email), "userId": user_id, "email": email}
 
+@app.delete("/cases/{case_id}")
+async def delete_case(case_id: str, current_user: dict = Depends(get_current_user)):
+    """
+    Delete a specific Case and all its associated Hearings (Conversations).
+    """
+    if not current_user:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    
+    # 1. Verify Case Ownership
+    if cases_collection is None:
+        raise HTTPException(status_code=500, detail="Database not connected")
+        
+    case = cases_collection.find_one({
+        "_id": case_id, 
+        "user_id": current_user["user_id"]
+    })
+    
+    if not case:
+        raise HTTPException(status_code=404, detail="Case not found or unauthorized")
+        
+    try:
+        # 2. Delete the Case Document
+        cases_collection.delete_one({"_id": case_id})
+        
+        # 3. Cascading Delete: Remove all Hearings linked to this Case
+        if conversations_collection is not None:
+            result = conversations_collection.delete_many({"case_id": case_id})
+            print(f"🗑️ Deleted case {case_id} and {result.deleted_count} linked hearings.")
+            
+        return {
+            "message": "Case and all associated hearings deleted successfully",
+            "deleted_case_id": case_id
+        }
+    except Exception as e:
+        print(f"❌ Error deleting case: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.delete("/hearings/{hearing_id}")
+async def delete_hearing(hearing_id: str, current_user: dict = Depends(get_current_user)):
+    """
+    Delete a single Hearing (Conversation).
+    """
+    if not current_user:
+        raise HTTPException(status_code=401, detail="Authentication required")
+        
+    if conversations_collection is None:
+        raise HTTPException(status_code=500, detail="Database not connected")
+
+    # 1. Verify Hearing Ownership
+    hearing = conversations_collection.find_one({
+        "_id": hearing_id, 
+        "user_id": current_user["user_id"]
+    })
+    
+    if not hearing:
+        raise HTTPException(status_code=404, detail="Hearing not found or unauthorized")
+
+    try:
+        # 2. Delete the Hearing Document
+        conversations_collection.delete_one({"_id": hearing_id})
+        print(f"🗑️ Deleted hearing {hearing_id}")
+        
+        return {
+            "message": "Hearing deleted successfully",
+            "deleted_hearing_id": hearing_id
+        }
+    except Exception as e:
+        print(f"❌ Error deleting hearing: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 @app.post("/login")
 async def login(request: Request):
     body = await request.json()
