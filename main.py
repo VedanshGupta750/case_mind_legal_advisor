@@ -36,7 +36,7 @@ app = FastAPI(title="CaseMind Legal API")
 
 # CORS
 allowed_origins = [
-    "http://localhost:3000",
+    "http://localhost:8080",
     "http://localhost:5173",
     "https://preview--ask-lawyer-ai-11.lovable.app",
     "https://ask-lawyer-ai-11.lovable.app",
